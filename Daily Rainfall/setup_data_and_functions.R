@@ -138,7 +138,7 @@ get_daily_rain_data <- function(
                 year == current_year
             ) |>
             mutate(
-                LTA = .data[[paste0("day_", day_of_year)]],
+                LTA = .data[[paste0("m_", current_month)]],
                 normalized_rain = rain / LTA,
                 y = log1p(normalized_rain)
             )
@@ -217,22 +217,9 @@ daily_rain_plot <- function(grid, daily_rain_data, plot_destination) {
 
         plot_destination = plot_destination
     )
+
+    invisible(NULL)
 }
-
-
-
-source("utilities/read_from_reaserve.R")
-
-time_to_get <- Sys.time()
-
-forecast_data <- read_from_reaserve(
-    var = "instant_uv_sfc_10",
-    lead_time = "24",
-    year = "2024", month = "11", day = "01", hour = "00"
-)
-
-print(Sys.time() - time_to_get)
-
 
 # last_update <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 

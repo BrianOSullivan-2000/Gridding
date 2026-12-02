@@ -389,4 +389,4 @@ def collect_metrics(metrics_table, name, temperature_data):
         return new_rows
     return pd.concat([metrics_table, new_rows], ignore_index=True)
 
-dill.dump_session("Data/Daily_Temperature/train_test_five_fold_2025.dill")
+# dill.dump_session("Data/Daily_Temperature/train_test_five_fold_2025.dill")

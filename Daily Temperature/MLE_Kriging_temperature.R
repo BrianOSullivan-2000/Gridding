@@ -3,7 +3,7 @@
 
 ## Regression Kriging (MLE) ##
 
-## Modelling rainfall as a sum of a linear trend with geographic
+## Modelling temperature as a sum of a linear trend with geographic
 ## covariates + a smooth Gaussian process with a spatial dependence
 
 ## This is the same as regression kriging, except both components
@@ -138,7 +138,7 @@ plot_grid <- grid_geodata[c("east", "north")]
 
 vgm_model <- "Sph"
 
-for (date_index in seq_len(nrow(dates))[32:200]) {
+for (date_index in seq_len(nrow(dates))) {
 
     st <- Sys.time()
 

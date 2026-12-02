@@ -192,6 +192,7 @@ base_grid_plot <- function(grid, island_outline, stations = NA,
 
     if (!is.na(plot_destination)) {
         ggsave(plot_destination, ireland_plot, width = width, height = height)
+        return(invisible(NULL))
     }
 
     ireland_plot

@@ -10,7 +10,9 @@ read_from_reaserve <- function(var = "instant_uv_sfc_10", lead_time = "24",
                                day = "01", hour = "00",
                                username = Sys.getenv("REASERVE_USERNAME"),
                                password = Sys.getenv("REASERVE_PASSWORD"),
-                               no_pwd = FALSE, remote_path = NA) {
+                               no_pwd = FALSE, remote_path = NA,
+                               requests = NULL, lat_min = NA, lat_max = NA,
+                               lon_min = NA, lon_max = NA) {
 
     # var                   -variable of interest. I'm not fully sure about the
     #                       naming convention, but I found this link:
@@ -31,9 +33,55 @@ read_from_reaserve <- function(var = "instant_uv_sfc_10", lead_time = "24",
     # remote_path           -if the templating with default arguments
     #                       doesn't get you the filepath you want,
     #                       you can do it manually
+    # requests              -optional data frame with one request per row.
+    #                       Columns can be var, lead_time, year, month, day,
+    #                       hour, remote_path, lat_min, lat_max, lon_min, and
+    #                       lon_max. Missing columns use the corresponding
+    #                       arguments above. Provide all four bounds to crop.
+    # lat_min/lat_max       -latitude bounds for an optional remote subset
+    # lon_min/lon_max       -west/east longitude bounds for an optional subset
 
     require(ssh)
     require(jsonlite)
+
+    request_fields <- c(
+        "var", "lead_time", "year", "month", "day", "hour", "remote_path",
+        "lat_min", "lat_max", "lon_min", "lon_max"
+    )
+    defaults <- list(
+        var = var, lead_time = lead_time, year = year, month = month,
+        day = day, hour = hour, remote_path = remote_path,
+        lat_min = lat_min, lat_max = lat_max,
+        lon_min = lon_min, lon_max = lon_max
+    )
+
+    if (is.null(requests)) {
+        requests <- as.data.frame(
+            lapply(defaults, identity), stringsAsFactors = FALSE
+        )
+        single_request <- TRUE
+    } else {
+        if (!is.data.frame(requests) || nrow(requests) == 0) {
+            stop("requests must be a non-empty data frame")
+        }
+        unknown_fields <- setdiff(names(requests), request_fields)
+        if (length(unknown_fields) > 0) {
+            stop("Unknown request column(s): ", paste(unknown_fields, collapse = ", "))
+        }
+        single_request <- FALSE
+    }
+
+    request_values <- lapply(request_fields, function(field) {
+        if (field %in% names(requests)) {
+            requests[[field]]
+        } else {
+            if (length(defaults[[field]]) != 1) {
+                stop("Argument '", field, "' must have length 1 when omitted from requests")
+            }
+            rep(defaults[[field]], nrow(requests))
+        }
+    })
+    names(request_values) <- request_fields
 
     ## ssh into server
     if (no_pwd) {
@@ -44,53 +92,88 @@ read_from_reaserve <- function(var = "instant_uv_sfc_10", lead_time = "24",
             passwd = password
         )
     }
+    on.exit(ssh_disconnect(session), add = TRUE)
 
-    # Path of file you want - either using standard template or remote path
-    if (is.na(remote_path)) {
-        remote_path <-
-            paste0(
-                "../../nfs/archive/prod/archive/Harmonie/UWCW_DINIeps/",
-                year, "/", month, "/", day, "/", hour, "/mbr000/",
-                "fc", year, month, day, hour, "00_", lead_time, "_", var,
-                "_geo_39.639_334.553_1909x1609x2000m.grib2"
-            )
-    }
+    results <- vector("list", nrow(requests))
+    for (i in seq_len(nrow(requests))) {
+        request <- lapply(request_values, function(values) values[[i]])
+        names(request) <- request_fields
+        request <- lapply(request, function(value) {
+            if (length(value) == 0 || is.na(value)) NA_character_ else as.character(value)
+        })
 
-    res <- ssh_exec_internal(session, paste0("grib_ls -j ", remote_path))
-    layers <- fromJSON(rawToChar(res$stdout))[[1]]$shortName
-
-    for (n in seq_along(layers)) {
-
-        # Download from server
-        cmd <-
-            paste0(
-                "grib_get_data -w shortName=", layers[n], " ",
-                shQuote(remote_path),
-                " | awk '{print $1\",\"$2\",\"$3}' ",
-                "> temp_data", n, ".csv"
-            )
-
-        ssh_exec_wait(session, cmd)
-        scp_download(
-            session, paste0("temp_data", n, ".csv"),
-            to = ".", verbose = FALSE
-        )
-
-        if (n == 1) {
-            data = read.csv("temp_data1.csv")
-            data[layers[1]] <- data$Value
-            data$Value <- NULL
-        } else {
-            temp_data = read.csv(paste0("temp_data", n, ".csv"))
-            data[layers[n]] = temp_data$Value
+        bounds <- unlist(request[c("lat_min", "lat_max", "lon_min", "lon_max")])
+        has_bounds <- !is.na(bounds)
+        if (any(has_bounds) && !all(has_bounds)) {
+            stop("Specify all four bounds: lat_min, lat_max, lon_min, and lon_max")
+        }
+        if (all(has_bounds)) {
+            bounds <- suppressWarnings(as.numeric(bounds))
+            if (anyNA(bounds) || any(!is.finite(bounds)) ||
+                bounds[1] < -90 || bounds[2] > 90 || bounds[1] >= bounds[2] ||
+                bounds[3] >= bounds[4]) {
+                stop("Bounds must be finite, ordered, and within latitude -90 to 90")
+            }
         }
 
-        # Clean up
-        ssh_exec_wait(session, paste0("rm -r temp_data", n, ".csv"))
-        file.remove(paste0("temp_data", n, ".csv"))
+        # Use the standard path template unless this request specifies a path.
+        request_path <- request$remote_path
+        if (is.na(request_path)) {
+            request_path <- paste0(
+                "../../nfs/archive/prod/archive/Harmonie/UWCW_DINIeps/",
+                request$year, "/", request$month, "/", request$day, "/",
+                request$hour, "/mbr000/fc", request$year, request$month,
+                request$day, request$hour, "00_", request$lead_time, "_",
+                request$var, "_geo_39.639_334.553_1909x1609x2000m.grib2"
+            )
+        }
+
+        res <- ssh_exec_internal(
+            session, paste("grib_ls -j", shQuote(request_path))
+        )
+        layers <- fromJSON(rawToChar(res$stdout))[[1]]$shortName
+        data <- NULL
+
+        for (n in seq_along(layers)) {
+            remote_temp <- paste0("temp_data_", i, "_", n, ".csv")
+            local_temp <- remote_temp
+            awk_filter <- if (all(has_bounds)) {
+                paste0(
+                    "awk -v lat_min=", format(bounds[1], scientific = FALSE, trim = TRUE),
+                    " -v lat_max=", format(bounds[2], scientific = FALSE, trim = TRUE),
+                    " -v lon_min=", format(bounds[3], scientific = FALSE, trim = TRUE),
+                    " -v lon_max=", format(bounds[4], scientific = FALSE, trim = TRUE),
+                    " 'NR == 1 { print $1 \",\" $2 \",\" $3; next } ",
+                    "{ lat = $1 + 0; lon = $2 + 0; ",
+                    "while (lon > 180) lon -= 360; ",
+                    "while (lon < -180) lon += 360; ",
+                    "if (lat >= (lat_min + 0) && lat <= (lat_max + 0) && ",
+                    "lon >= (lon_min + 0) && lon <= (lon_max + 0)) ",
+                    "print lat \",\" lon \",\" $3 }'"
+                )
+            } else {
+                "awk '{print $1\",\"$2\",\"$3}'"
+            }
+            cmd <- paste0(
+                "grib_get_data -w shortName=", shQuote(layers[n]), " ",
+                shQuote(request_path), " | ", awk_filter, " > ",
+                shQuote(remote_temp)
+            )
+
+            ssh_exec_wait(session, cmd)
+            scp_download(session, remote_temp, to = ".", verbose = FALSE)
+
+            temp_data <- read.csv(local_temp)
+            if (n == 1) {
+                data <- temp_data[c("Latitude", "Longitude")]
+            }
+            data[layers[n]] <- temp_data$Value
+
+            ssh_exec_wait(session, paste("rm -f", shQuote(remote_temp)))
+            file.remove(local_temp)
+        }
+        results[[i]] <- data
     }
 
-    ssh_disconnect(session)
-
-    data
+    if (single_request) results[[1]] else results
 }

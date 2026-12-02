@@ -27,7 +27,7 @@ base_formula <-
             "dist2c",
             "exp25k",
             "n5", "s5", "e5", "w5",
-            "aspect_10km",
+            "aspect_10km_cos", "aspect_10km_sin",
             "slope_10km",
             sep = " + "
         )
@@ -99,14 +99,14 @@ metrics_table <-
     )
 print(metrics_table)
 
-# write.csv(
-#     metrics_table,
-#     paste0(
-#         "Results/Daily_Temperature/train_test_80_20_2025/",
-#         "RFsp.csv"
-#     ),
-#     row.names = FALSE
-# )
+write.csv(
+    metrics_table,
+    paste0(
+        "Results/Daily_Temperature/train_test_80_20_2025/",
+        "RFsp.csv"
+    ),
+    row.names = FALSE
+)
 
 # %%
 

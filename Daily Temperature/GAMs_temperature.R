@@ -121,7 +121,6 @@ print(metrics_table)
 
 # %%
 
-## The results are quite good (and fast!)
 ## Let's plot some grids and check computation time
 
 times <- c()

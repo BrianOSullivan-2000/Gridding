@@ -25,7 +25,7 @@ complex_terms <- c(
     "points5",
     "dist2c", "exp25k",
     "n5", "e5", "s5", "w5",
-    "aspect_10km"
+    "aspect_10km_cos", "aspect_10km_sin"
 )
 full_terms <- c(
     "east", "north",
@@ -34,7 +34,7 @@ full_terms <- c(
     "exp20k", "exp25k",
     "n5", "e5", "s5", "w5",
     "ne5", "nw5", "se5", "sw5",
-    "aspect_10km"
+    "aspect_10km_cos", "aspect_10km_sin"
 )
 formulae_terms <- list(
     "Basic" = basic_terms,
@@ -82,7 +82,7 @@ f_maxt <- as.formula(
             "points5",
             "dist2c",
             # "exp25k",
-            "aspect_10km",
+            # "aspect_10km_cos", "aspect_10km_sin",
             sep = " + "
         )
     )
@@ -96,7 +96,7 @@ f_mint <- as.formula(
             "points5",
             "dist2c",
             # "exp25k",
-            "aspect_10km",
+            # "aspect_10km_cos", "aspect_10km_sin",
             sep = " + "
         )
     )
@@ -107,6 +107,9 @@ f_mint <- as.formula(
 ## Stepwise Regression
 
 source("regression/MLR.R")
+
+idp <- 1.5
+nmax <- 12
 
 for (date_index in seq_len(nrow(dates))) {
 
@@ -164,6 +167,8 @@ metrics_table <-
         temperature_data$test$predicted_mint
     )
 
+print(metrics_table)
+
 # write.csv(
 #     metrics_table,
 #     paste0(
@@ -179,6 +184,9 @@ metrics_table <-
 # Elastic-net Regularization
 
 source("regression/elastic-net.R")
+
+idp <- 1.5
+nmax <- 12
 
 for (date_index in seq_len(nrow(dates))) {
 
@@ -213,8 +221,8 @@ for (date_index in seq_len(nrow(dates))) {
             regression_method = Elastic_Net,
             formula = f_mint,
 
-            idp = 1,
-            nmax = 15,
+            idp = idp,
+            nmax = nmax,
             alpha = 0.1
         )$var1.pred
 
@@ -254,6 +262,9 @@ metrics_table <-
 
 source("regression/GLS.R")
 
+idp <- 1.5
+nmax <- 12
+
 for (date_index in seq_len(nrow(dates))) {
 
     daily_temperature_data <-
@@ -271,8 +282,8 @@ for (date_index in seq_len(nrow(dates))) {
             regression_method = GLS,
             formula = f_maxt,
             flex_fit = TRUE, flex_vgm = TRUE,
-            idp = 1,
-            nmax = 15,
+            idp = idp,
+            nmax = nmax,
 
             vgm_model = "Sph"
         )$var1.pred
@@ -288,8 +299,8 @@ for (date_index in seq_len(nrow(dates))) {
             regression_method = GLS,
             formula = f_maxt,
             flex_fit = TRUE, flex_vgm = TRUE,
-            idp = 1,
-            nmax = 15,
+            idp = idp,
+            nmax = nmax,
 
             vgm_model = "Sph"
         )$var1.pred
@@ -429,18 +440,14 @@ for (hyperparameter_index in seq_len(nrow(hyperparameters))) {
     print(hyperparameter_index)
 }
 
-# write.csv(
-#     metrics_table,
-#     paste0(
-#         "Results/Daily_Temperature/train_test_80_20_2025/",
-#         "IDW_RF_config.csv"
-#     ),
-#     row.names = FALSE
-# )
-
-## I've landed on idp = 1, nmax = 15, mtry = 5, min.node.size = 1,
-## east + north + points5 + dist2c + exp25k +
-## n5 + e5 + s5 + w5 + aspect_10km
+write.csv(
+    metrics_table,
+    paste0(
+        "Results/Daily_Temperature/train_test_80_20_2025/",
+        "IDW_RF_config.csv"
+    ),
+    row.names = FALSE
+)
 
 
 # %%

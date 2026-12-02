@@ -72,7 +72,8 @@ update_monthly_predictions <- function(
     dates,
     date_index = NULL,
     current_fold,
-    date_indices = date_index
+    date_indices = date_index,
+    baseline = FALSE
 ) {
     monthly_rain_data <- get_monthly_rain_data(
         rain_data,
@@ -81,10 +82,17 @@ update_monthly_predictions <- function(
         date_indices = date_indices
     )
 
-    test_data <- monthly_rain_data$test |>
+    if (!baseline) {
+        test_data <- monthly_rain_data$test |>
+            mutate(
+                predicted_rain = y_hat * LTA
+            )
+    } else {
+        test_data <- monthly_rain_data$test |>
         mutate(
-            predicted_rain = y_hat * LTA
-        )
+            predicted_rain = y_hat
+        )    
+    }
 
     selected_dates <- dates[date_indices, , drop = FALSE] |>
         dplyr::select(year, month) |>

@@ -15,9 +15,11 @@ from itertools import product
 from pathlib import Path
 
 import dill
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import xgboost as xgb
+from matplotlib.colors import BoundaryNorm
 from scipy.spatial import cKDTree
 
 from utilities.add_basis_functions import add_basis_functions
@@ -39,9 +41,22 @@ collect_metrics = session["collect_metrics"]
 ## Spatial basis functions
 
 ## Make mesh (node locations)
+
+## Test 22112026
+# nodelist = [
+#     make_mesh(island_outline, a=0.15, q=30, buffer=0, simplify=10000, plot=False),
+#     make_mesh(island_outline, a=0.02, q=30, buffer=2000, simplify=10000, plot=False),
+# ]
+
+## Test 23112026
+# nodelist = [
+#     make_mesh(island_outline, a=0.3, q=30, buffer=20000, simplify=10000, plot=False),
+#     make_mesh(island_outline, a=0.05, q=30, buffer=20000, simplify=10000, plot=False),
+# ]
+
+## Test 24112026
 nodelist = [
-    make_mesh(island_outline, a=0.15, q=30, buffer=0, simplify=10000, plot=False),
-    make_mesh(island_outline, a=0.02, q=30, buffer=2000, simplify=10000, plot=False),
+    make_mesh(island_outline, a=0.05, q=30, buffer=20000, simplify=10000, plot=False),
 ]
 
 ## Remove nodes that are too close to each other
@@ -65,11 +80,28 @@ station_basis = pd.DataFrame(
     add_basis_functions(
         station_locations[["east", "north"]].to_numpy(),
         nodelist,
-        supportlist=[20, 10],
+
+        ## Test 22112026
+        # supportlist=[20, 10],
+        # bfs_type="Mat",
+        # parlist=[
+        #     (1, 60000, 0, 0.5),
+        #     (1, 25000, 0, 0.5),
+        # ],
+
+        ## Test 23112026
+        # supportlist=[20, 10],
+        # bfs_type="Mat",
+        # parlist=[
+        #     (1, 80000, 0.01, 1),
+        #     (1, 30000, 0.01, 1),
+        # ],
+
+        ## Test 24112026
+        supportlist=[np.inf],
         bfs_type="Mat",
         parlist=[
-            (1, 60000, 0, 0.5),
-            (1, 25000, 0, 0.5),
+            (1, 65000, 0, 0.5),
         ],
     ),
     columns=basis_columns
@@ -86,8 +118,6 @@ for split in ("train", "test"):
     )
     temperature_data[split] = split_data
 
-# %% 
- 
 ## XGBoost model setup
 geodata_features = [
     "eastone", "northone",
@@ -97,47 +127,6 @@ geodata_features = [
     "aspectsin", "aspectcos",
 ]
 model_features = geodata_features + basis_columns
-
-## Hyperparameters (best defaults)
-xgb_params = {
-    "max_depth": 3,
-    "eta": 0.05,
-    "min_child_weight": 1,
-    "objective": "reg:squarederror",
-    "subsample": 0.2,
-    "colsample_bytree": 0.1,
-    "lambda": 50,
-}
-num_boost_round = 1600
-
-## Prediction function
-def predict_values(train_data, target_data, response):
-    train_data = train_data.dropna(subset=[response])
-
-    ## Fit model
-    Xtrain = xgb.DMatrix(
-        train_data[model_features],
-        label=train_data[response].to_numpy(dtype=float),
-    )
-    model = xgb.train(
-        xgb_params,
-        Xtrain,
-        num_boost_round=num_boost_round,
-    )
-
-    ## Predict values
-    Xtest = xgb.DMatrix(target_data[model_features])
-    return model.predict(Xtest)
-
-## Predict values for maxt and mint
-def predict_daily_values(daily_data):
-    predicted_y_maxt = predict_values(
-        daily_data["train"], daily_data["test"], "y_maxt"
-    )
-    predicted_y_mint = predict_values(
-        daily_data["train"], daily_data["test"], "y_mint"
-    )
-    return predicted_y_maxt, predicted_y_mint
 
 
 # %%
@@ -158,11 +147,28 @@ grid_basis = pd.DataFrame(
     add_basis_functions(
         prediction_grid[["east", "north"]].to_numpy(),
         nodelist,
-        supportlist=[20, 10],
+
+        ## Test 22112026
+        # supportlist=[20, 10],
+        # bfs_type="Mat",
+        # parlist=[
+        #     (1, 60000, 0, 0.5),
+        #     (1, 25000, 0, 0.5),
+        # ],
+
+        ## Test 23112026
+        # supportlist=[20, 10],
+        # bfs_type="Mat",
+        # parlist=[
+        #     (1, 80000, 0.01, 1),
+        #     (1, 30000, 0.01, 1),
+        # ],
+
+        ## Test 24112026
+        supportlist=[np.inf],
         bfs_type="Mat",
         parlist=[
-            (1, 60000, 0, 0.5),
-            (1, 25000, 0, 0.5),
+            (1, 65000, 0, 0.5),
         ],
     ),
     columns=basis_columns
@@ -179,6 +185,44 @@ prediction_grid = prediction_grid.assign(
 ## All predictors
 prediction_grid = pd.concat((prediction_grid, grid_basis), axis=1)
 
+## Plot function (diagnostic)
+def plot_basis_column(column):
+    grid_values = prediction_grid.pivot(
+        index="north", columns="east", values=column
+    ).sort_index(ascending=False).sort_index(axis=1)
+    east = grid_values.columns.to_numpy()
+    north = grid_values.index.to_numpy()
+    east_step = np.diff(east).mean()
+    north_step = abs(np.diff(north).mean())
+    values = grid_values.to_numpy()
+    finite_values = values[np.isfinite(values)]
+    boundaries = np.linspace(finite_values.min(), finite_values.max(), 11)
+    if boundaries[0] == boundaries[-1]:
+        boundaries = np.linspace(boundaries[0] - 0.5, boundaries[0] + 0.5, 11)
+    cmap = plt.get_cmap("viridis", len(boundaries) - 1)
+    norm = BoundaryNorm(boundaries, cmap.N, clip=True)
+    bin_centers = (boundaries[:-1] + boundaries[1:]) / 2
+
+    fig, ax = plt.subplots()
+    image = ax.imshow(
+        values,
+        extent=(
+            east[0] - east_step / 2,
+            east[-1] + east_step / 2,
+            north[-1] - north_step / 2,
+            north[0] + north_step / 2,
+        ),
+        origin="upper",
+        interpolation="nearest",
+        aspect="equal",
+        cmap=cmap,
+        norm=norm,
+    )
+    fig.colorbar(image, ax=ax, ticks=bin_centers, label=column)
+    ax.set_title(column)
+    plt.show()
+# plot_basis_column("B7")
+
 # %%
 
 ## Hyperparameter grid search
@@ -191,10 +235,10 @@ hyp_figure_directory.mkdir(parents=True, exist_ok=True)
 hyperparameter_axes = {
     "max_depth": [2, 3, 4, 6],
     "eta": [0.02, 0.05, 0.1],
-    "min_child_weight": [1],
+    "min_child_weight": [1, 2],
     "subsample": [0.1, 0.2, 0.4],
     "colsample_bytree": [0.1, 0.2, 0.3, 0.5],
-    "lambda": [1, 10, 30, 50],
+    "lambda": [0.2, 1, 10, 30, 50],
     "num_boost_round": [1600],
 }
 hyperparameter_names = list(hyperparameter_axes)

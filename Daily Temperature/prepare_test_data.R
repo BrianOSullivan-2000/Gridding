@@ -27,11 +27,11 @@ allclimat_temperature <- read_from_sol(sql_query)
 # %%
 
 sql_query <- paste0(
-    "select stno, stn_type, year, month, day, element, temperature, ind ",
-    "from bcoonan.daily_temperature_provisional_clean ",
-    "where year = 2025"
+    "select stno, year, month, day, maxdy, imaxdy, mindy, imindy ",
+    "from dba.maxmin24 ",
+    "where year = 2025 and hour_end = 9"
 )
-camp_temperature <- read_from_sol(sql_query)
+maxmin_temperature <- read_from_sol(sql_query)
 
 # %%
 
@@ -39,7 +39,7 @@ camp_temperature <- read_from_sol(sql_query)
 ## Get metadata
 NI_metadata <- read.csv(
     paste0(
-        "Data/Daily_Temperature/NI_Data/",
+        "Data/Daily_Temperature/",
         "midas-open_uk-daily-temperature-obs_dv-202607_station-metadata.csv"
     ),
     skip = 48,
@@ -439,21 +439,17 @@ allclimat_temperature <- allclimat_temperature |>
     filter(kmint == 0, kmaxt == 0) |>
     dplyr::select(stno, year, month, day, mint, maxt)
 
-camp_temperature <- camp_temperature |>
+maxmin_temperature <- maxmin_temperature |>
     filter(!stno %in% unique(allclimat_temperature$stno)) |>
-    filter(ind %in% c("qc_ok", "bootstrapping", "regression")) |>
-    pivot_wider(
-        names_from = element,
-        values_from = temperature
-    ) |>
-    dplyr::rename(maxt = maxt9, mint = mint9) |>
+    filter(imaxdy %in% 0:1 & imindy %in% 0:1) |>
+    dplyr::rename(maxt = maxdy, mint = mindy) |>
     dplyr::select(stno, year, month, day, mint, maxt)
 
 ## Save temperature observations
 
 ROI_temperature <- bind_rows(
     allclimat_temperature,
-    camp_temperature
+    maxmin_temperature
 ) |>
     filter(!is.na(maxt), !is.na(mint))
 
@@ -511,7 +507,7 @@ remove_close_stations <- function(
     coords <- coords |>
         left_join(
             data |>
-                select(stno, stationtype) |>
+                dplyr::select(stno, stationtype) |>
                 distinct(),
             by = "stno"
         ) |>
@@ -614,6 +610,7 @@ for (i in seq_along(sample_data)) {
             left_join(station_types, by = "stno"),
         threshold = 200
     )
+
     sample_data[[i]] <- sample_data[[i]] |>
         filter(!stno %in% removed_stations)
 
