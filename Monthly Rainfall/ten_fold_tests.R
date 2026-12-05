@@ -223,7 +223,7 @@ final_results <- bind_cols(
 
 source("interpolation/MLE_kriging.R")
 
-f <- y ~ east + north + east^2 + north^2 + points5
+f <- y ~ east + north + points5
 
 for (fold_idx in seq_along(unique(rain_data$fold))) {
 
@@ -255,7 +255,7 @@ for (fold_idx in seq_along(unique(rain_data$fold))) {
 
                 init_pars = c(0.001, 0.0001, 150),
                 lower = c(1e-8, 0, 10),
-                upper = c(0.05, 0.01, 500)
+                upper = c(0.5, 0.1, 1000)
             )$pred
 
         rain_data <-
@@ -288,19 +288,19 @@ metrics_table <-
 
 print(metrics_table)
 
-# write.csv(
-#     metrics_table,
-#     "Results/Monthly_Rainfall/ten_fold_2016-2025/MLE_Kriging.csv",
-#     row.names = FALSE
-# )
+write.csv(
+    metrics_table,
+    "Results/Monthly_Rainfall/ten_fold_2016-2025/MLE_Kriging_higher_upper_limit.csv",
+    row.names = FALSE
+)
 
 final_results <- bind_cols(
     final_results,
     data.frame(`MLE Kriging` = rain_data$predicted_rain)
 )
 
-# write.csv(
-#     final_results,
-#     "Results/Monthly_Rainfall/ten_fold_2016-2025/final_results.csv",
-#     row.names = FALSE
-# )
+write.csv(
+    final_results,
+    "Results/Monthly_Rainfall/ten_fold_2016-2025/final_results_higher_upper_limit.csv",
+    row.names = FALSE
+)

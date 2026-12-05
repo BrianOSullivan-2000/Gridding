@@ -211,11 +211,11 @@ metrics_table <-
     )
 print(metrics_table)
 
-write.csv(
-    metrics_table,
-    paste0(
-        "Results/Monthly_Rainfall/train_test_80_20_2016-2025/",
-        "RK_Exp_MLE_stepwise.csv"
-    ),
-    row.names = FALSE
-)
+# write.csv(
+#     metrics_table,
+#     paste0(
+#         "Results/Monthly_Rainfall/train_test_80_20_2016-2025/",
+#         "RK_Exp_MLE_stepwise.csv"
+#     ),
+#     row.names = FALSE
+# )

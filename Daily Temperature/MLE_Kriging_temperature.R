@@ -26,7 +26,7 @@ f_maxt <- as.formula(
         "y_maxt ~",
         paste(
             "east", "north",
-            "points5",
+            # "points5",
             "dist2c",
             # "aspect_10km",
             # "n5", "e5", "s5", "w5",
@@ -41,7 +41,7 @@ f_mint <- as.formula(
         "y_mint ~",
         paste(
             "east", "north",
-            "points5",
+            # "points5",
             "dist2c",
             # "aspect_10km",
             # "n5", "e5", "s5", "w5",
@@ -196,8 +196,8 @@ for (date_index in seq_len(nrow(dates))) {
         daily_temperature_data,
         plot_destination = paste0(
             "Figures/Daily_Temperature/",
-            "MLE_Kriging_", vgm_model,
-            "/MLE_Kriging_", vgm_model, "_",
+            "MLE_Kriging_", vgm_model, "_dist2c",
+            "/MLE_Kriging_", vgm_model, "_dist2c_",
             current_year, "_",
             sprintf("%02d", current_month), "_",
             sprintf("%02d", current_day),

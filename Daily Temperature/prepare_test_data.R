@@ -788,3 +788,142 @@ for (v in geodata_vars) {
 #     "Data/General/station_geodata.csv",
 #     row.names = FALSE
 # )
+
+
+# %%
+
+## New Test
+## Currently CAMP is not included in the grids, so some of our
+## models might lead to overfitting with not enough data
+## However, the good news is we can now use the CAMP stations
+## as our test dataset for some more experiments
+
+## I'll go from Feb 2025 - Sep 2026, unfortunately can't use
+## Northern Ireland stations as UK Met Office hasn't
+## published them yet
+source("utilities/read_from_sol.R")
+
+## Get allclimat data
+sql_query <- paste0(
+    "select stno, year, month, day, maxt, kmaxt, mint, kmint ",
+    "from dba.allclimat ",
+    "where year >= 2024 and year <= 2026"
+)
+allclimat_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Read daily temperatures from maxmin24
+sql_query <- paste0(
+    "select stno, year, month, day, maxdy, imaxdy, mindy, imindy ",
+    "from dba.maxmin24 ",
+    "where year >= 2024 and year <= 2026 and hour_end = 9"
+)
+maxmin_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Load in CAMP stations (just STNOs that end in 85 available
+## from the provisional tables)
+
+## Read daily temperatures from maxmin24
+sql_query <- paste0(
+    "select * ",
+    "from bcoonan.daily_temperature_provisional_clean ",
+    "where year >= 2024 and year <= 2026"
+)
+CAMP_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Combine temperature observations
+allclimat_temperature <- allclimat_temperature |>
+    filter(kmint == 0, kmaxt == 0) |>
+    dplyr::select(stno, year, month, day, mint, maxt)
+
+maxmin_temperature <- maxmin_temperature |>
+    filter(!stno %in% unique(allclimat_temperature$stno)) |>
+    filter(imaxdy %in% 0:1 & imindy %in% 0:1) |>
+    dplyr::rename(maxt = maxdy, mint = mindy) |>
+    dplyr::select(stno, year, month, day, mint, maxt)
+
+## IMPORTANT NOTE
+## In provisional tables, dates are labelled according to end
+## of 24hr instead of beginning (corrected here)
+
+library(tidyr)
+library(lubridate)
+CAMP_temperature <- CAMP_temperature |>
+    filter(ind == "qc_ok", stno %% 100 == 85) |>
+    mutate(
+        date = make_date(year, month, day),
+        date = if_else(element == "maxt9", date - days(1), date)
+    ) |>
+    pivot_wider(
+        id_cols = c(stno, date),
+        names_from = "element",
+        values_from = "temperature"
+    ) |>
+    mutate(
+        year = year(date),
+        month = month(date),
+        day = day(date)
+    ) |>
+    dplyr::select(-date) |>
+    dplyr::rename(maxt = maxt9, mint = mint9) |>
+    dplyr::select(stno, year, month, day, maxt, mint)
+
+ROI_temperature <- bind_rows(
+    allclimat_temperature,
+    maxmin_temperature
+) |>
+    filter(!is.na(maxt), !is.na(mint))
+
+ROI_temperature <- ROI_temperature |>
+    filter(
+        make_date(year, month, day) >= make_date(2025, 2, 1),
+        make_date(year, month, day) < make_date(2026, 9, 1)
+    ) |>
+    filter(!is.na(maxt), !is.na(mint)) |>
+    left_join(
+        station_geodata |>
+            dplyr::select(stno, east, north) |>
+            distinct(stno, .keep_all = TRUE),
+        by = "stno"
+    ) |>
+    arrange(stno) |>
+    group_by(year, month, day, east, north) |>
+    filter(is.na(east) | is.na(north) | row_number() == 1) |>
+    ungroup() |>
+    dplyr::select(-east, -north)
+
+CAMP_temperature <- CAMP_temperature |>
+    filter(
+        make_date(year, month, day) >= make_date(2025, 2, 1),
+        make_date(year, month, day) < make_date(2026, 9, 1)
+    ) |>
+    filter(!is.na(maxt), !is.na(mint)) |>
+    left_join(
+        station_geodata |>
+            dplyr::select(stno, east, north) |>
+            distinct(stno, .keep_all = TRUE),
+        by = "stno"
+    ) |>
+    arrange(stno) |>
+    group_by(year, month, day, east, north) |>
+    filter(is.na(east) | is.na(north) | row_number() == 1) |>
+    ungroup() |>
+    dplyr::select(-east, -north)
+
+# %%
+
+# write.csv(
+#     ROI_temperature,
+#     "Data/Daily_Temperature/folds/CAMP_train_split_2025-2026.csv",
+#     row.names = FALSE
+# )
+# write.csv(
+#     CAMP_temperature,
+#     "Data/Daily_Temperature/folds/CAMP_test_split_2025-2026.csv",
+#     row.names = FALSE
+# )

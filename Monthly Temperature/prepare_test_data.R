@@ -362,7 +362,7 @@ station_geodata <- bind_rows(
     NI_coords |>
         anti_join(station_geodata, by = "stno")
 )
-names(station_geodata)
+
 # write.csv(
 #     station_geodata,
 #     "Data/General/station_geodata.csv",
@@ -847,5 +847,154 @@ for (v in geodata_vars) {
 # write.csv(
 #     station_geodata,
 #     "Data/General/station_geodata.csv",
+#     row.names = FALSE
+# )
+
+
+# %%
+
+## New Test
+## Currently CAMP is not included in the grids, so some of our
+## models might lead to overfitting with not enough data
+## However, the good news is we can now use the CAMP stations
+## as our test dataset for some more experiments
+
+## I'll go from Jan 2025 - Sep 2026, unfortunately can't use
+## Northern Ireland stations as UK Met Office hasn't
+## published them yet
+
+## Get allclimat data
+sql_query <- paste0(
+    "select stno, year, month, day, maxt, kmaxt, mint, kmint ",
+    "from dba.allclimat ",
+    "where year >= 2024 and year <= 2026"
+)
+allclimat_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Read daily temperatures from maxmin24
+sql_query <- paste0(
+    "select stno, year, month, day, maxdy, imaxdy, mindy, imindy ",
+    "from dba.maxmin24 ",
+    "where year >= 2024 and year <= 2026 and hour_end = 9"
+)
+maxmin_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Load in CAMP stations (just STNOs that end in 85 available
+## from the provisional tables)
+
+## Read daily temperatures from maxmin24
+sql_query <- paste0(
+    "select * ",
+    "from bcoonan.daily_temperature_provisional_clean ",
+    "where year >= 2024 and year <= 2026"
+)
+CAMP_temperature <- read_from_sol(sql_query)
+
+# %%
+
+## Combine temperature observations
+allclimat_temperature <- allclimat_temperature |>
+    filter(kmint == 0, kmaxt == 0) |>
+    dplyr::select(stno, year, month, day, mint, maxt)
+
+maxmin_temperature <- maxmin_temperature |>
+    filter(!stno %in% unique(allclimat_temperature$stno)) |>
+    filter(imaxdy %in% 0:1 & imindy %in% 0:1) |>
+    dplyr::rename(maxt = maxdy, mint = mindy) |>
+    dplyr::select(stno, year, month, day, mint, maxt)
+
+## IMPORTANT NOTE
+## In provisional tables, dates are labelled according to end
+## of 24hr instead of beginning (corrected here)
+
+library(tidyr)
+library(lubridate)
+CAMP_temperature <- CAMP_temperature |>
+    filter(ind == "qc_ok", stno %% 100 == 85) |>
+    pivot_wider(
+        id_cols = c(stno, year, month, day),
+        names_from = "element",
+        values_from = "temperature"
+    ) |>
+    mutate(
+        date = make_date(year, month, day) + days(1),
+        year = year(date),
+        month = month(date),
+        day = day(date)
+    ) |>
+    dplyr::select(-date) |>
+    dplyr::rename(maxt = maxt9, mint = mint9) |>
+    dplyr::select(stno, year, month, day, maxt, mint)
+
+ROI_temperature <- bind_rows(
+    allclimat_temperature,
+    maxmin_temperature
+) |>
+    filter(!is.na(maxt), !is.na(mint))
+
+ROI_monthly_temperature <- ROI_temperature |>
+    group_by(stno, year, month) |>
+    filter(n_distinct(day) == days_in_month(make_date(year, month, 1))) |>
+    summarise(
+        maxt = max(maxt, na.rm = TRUE),
+        mint = min(mint, na.rm = TRUE),
+        .groups = "drop"
+    ) |>
+    mutate(meant = (maxt + mint) / 2) |>
+    filter(
+        make_date(year, month, 1) >= make_date(2025, 1, 1),
+        make_date(year, month, 1) < make_date(2026, 9, 1)
+    ) |>
+    left_join(
+        station_geodata |>
+            dplyr::select(stno, east, north) |>
+            distinct(stno, .keep_all = TRUE),
+        by = "stno"
+    ) |>
+    arrange(stno) |>
+    group_by(year, month, east, north) |>
+    filter(is.na(east) | is.na(north) | row_number() == 1) |>
+    ungroup() |>
+    dplyr::select(-east, -north)
+
+CAMP_monthly_temperature <- CAMP_temperature |>
+    group_by(stno, year, month) |>
+    filter(n_distinct(day) == days_in_month(make_date(year, month, 1))) |>
+    summarise(
+        maxt = max(maxt, na.rm = TRUE),
+        mint = min(mint, na.rm = TRUE),
+        .groups = "drop"
+    ) |>
+    mutate(meant = (maxt + mint) / 2) |>
+    filter(
+        make_date(year, month, 1) >= make_date(2024, 9, 1),
+        make_date(year, month, 1) < make_date(2026, 9, 1)
+    ) |>
+    left_join(
+        station_geodata |>
+            dplyr::select(stno, east, north) |>
+            distinct(stno, .keep_all = TRUE),
+        by = "stno"
+    ) |>
+    arrange(stno) |>
+    group_by(year, month, east, north) |>
+    filter(is.na(east) | is.na(north) | row_number() == 1) |>
+    ungroup() |>
+    dplyr::select(-east, -north)
+
+# %%
+
+# write.csv(
+#     ROI_monthly_temperature,
+#     "Data/Monthly_Temperature/folds/CAMP_train_split_2025-2026.csv",
+#     row.names = FALSE
+# )
+# write.csv(
+#     CAMP_monthly_temperature,
+#     "Data/Monthly_Temperature/folds/CAMP_test_split_2025-2026.csv",
 #     row.names = FALSE
 # )
